@@ -5,7 +5,7 @@ const config = {
   physics: {
     default: 'arcade',
     arcade: {
-      gravity: { y: 300 },
+      gravity: { y: 400 },
       debug: false
     }
   },
@@ -18,16 +18,18 @@ const config = {
 
 const game = new Phaser.Game(config);
 
-let player;
-let cursors;
-let stars;
+let player, cursors, stars, bombs;
 let score = 0;
 let scoreText;
+let lives = 3;
+let livesText;
+let gameOver = false;
 
 function preload() {
   this.load.image('sky', 'https://labs.phaser.io/assets/skies/sky4.png');
   this.load.image('ground', 'https://labs.phaser.io/assets/sprites/platform.png');
   this.load.image('star', 'https://labs.phaser.io/assets/demoscene/star.png');
+  this.load.image('bomb', 'https://labs.phaser.io/assets/sprites/bomb.png');
   this.load.spritesheet('dude',
     'https://labs.phaser.io/assets/sprites/dude.png',
     { frameWidth: 32, frameHeight: 48 }
@@ -38,17 +40,16 @@ function create() {
   this.add.image(400, 300, 'sky');
 
   const platforms = this.physics.add.staticGroup();
-
   platforms.create(400, 568, 'ground').setScale(2).refreshBody();
   platforms.create(600, 400, 'ground');
   platforms.create(50, 250, 'ground');
   platforms.create(750, 220, 'ground');
 
   player = this.physics.add.sprite(100, 450, 'dude');
-
-  player.setBounce(0.2);
+  player.setBounce(0.1);
   player.setCollideWorldBounds(true);
 
+  // Animations
   this.anims.create({
     key: 'left',
     frames: this.anims.generateFrameNumbers('dude', { start: 0, end: 3 }),
@@ -58,8 +59,7 @@ function create() {
 
   this.anims.create({
     key: 'turn',
-    frames: [{ key: 'dude', frame: 4 }],
-    frameRate: 20
+    frames: [{ key: 'dude', frame: 4 }]
   });
 
   this.anims.create({
@@ -73,32 +73,38 @@ function create() {
 
   cursors = this.input.keyboard.createCursorKeys();
 
+  // Stars
   stars = this.physics.add.group({
     key: 'star',
-    repeat: 11,
-    setXY: { x: 12, y: 0, stepX: 70 }
+    repeat: 7,
+    setXY: { x: 50, y: 0, stepX: 100 }
   });
 
-  stars.children.iterate(function (child) {
+  stars.children.iterate(child => {
     child.setBounceY(Phaser.Math.FloatBetween(0.4, 0.8));
   });
 
   this.physics.add.collider(stars, platforms);
-
   this.physics.add.overlap(player, stars, collectStar, null, this);
 
-  scoreText = this.add.text(16, 16, 'Score: 0', {
-    fontSize: '24px',
-    fill: '#000'
-  });
+  // Bombs (enemies)
+  bombs = this.physics.add.group();
+  this.physics.add.collider(bombs, platforms);
+  this.physics.add.collider(player, bombs, hitBomb, null, this);
+
+  // UI
+  scoreText = this.add.text(16, 16, 'Score: 0', { fontSize: '24px', fill: '#000' });
+  livesText = this.add.text(16, 50, 'Lives: 3', { fontSize: '24px', fill: '#000' });
 }
 
 function update() {
+  if (gameOver) return;
+
   if (cursors.left.isDown) {
-    player.setVelocityX(-160);
+    player.setVelocityX(-180);
     player.anims.play('left', true);
   } else if (cursors.right.isDown) {
-    player.setVelocityX(160);
+    player.setVelocityX(180);
     player.anims.play('right', true);
   } else {
     player.setVelocityX(0);
@@ -106,7 +112,7 @@ function update() {
   }
 
   if (cursors.up.isDown && player.body.touching.down) {
-    player.setVelocityY(-330);
+    player.setVelocityY(-350);
   }
 }
 
@@ -114,4 +120,47 @@ function collectStar(player, star) {
   star.disableBody(true, true);
   score += 10;
   scoreText.setText('Score: ' + score);
+
+  // When all stars collected → respawn + spawn enemy
+  if (stars.countActive(true) === 0) {
+    stars.children.iterate(child => {
+      child.enableBody(true, child.x, 0, true, true);
+    });
+
+    // Spawn bomb
+    const x = (player.x < 400)
+      ? Phaser.Math.Between(400, 800)
+      : Phaser.Math.Between(0, 400);
+
+    const bomb = bombs.create(x, 16, 'bomb');
+    bomb.setBounce(1);
+    bomb.setCollideWorldBounds(true);
+    bomb.setVelocity(Phaser.Math.Between(-200, 200), 20);
+  }
+}
+
+function hitBomb(player, bomb) {
+  lives--;
+  livesText.setText('Lives: ' + lives);
+
+  player.setTint(0xff0000);
+  player.setVelocity(0, -200);
+
+  if (lives <= 0) {
+    gameOver = true;
+    player.setTint(0xff0000);
+    player.anims.play('turn');
+
+    this.add.text(300, 250, 'GAME OVER', {
+      fontSize: '48px',
+      fill: '#ff0000'
+    });
+  } else {
+    // brief invulnerability
+    player.disableBody(true, true);
+    setTimeout(() => {
+      player.clearTint();
+      player.enableBody(true, 100, 450, true, true);
+    }, 1000);
+  }
 }
